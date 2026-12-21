@@ -1,92 +1,66 @@
-# Vault — Campus Marketplace Escrow
+# Vault · Campus marketplace escrow
 
-MUBA Hacks 2026 · Sui Track 01 (Payments & Stablecoins)
+A Sui testnet prototype for a campus marketplace, built for MUBA Hacks 2026. A buyer locks test SUI for a named seller. The buyer can confirm receipt, or the seller can return the payment or claim it once the deadline passes.
 
-Buyer locks a stablecoin payment in a Move contract, seller ships, buyer
-confirms and funds release — or the seller can claim after a deadline if
-the buyer goes silent. No middleman holds the money at any point.
+## How a trade ends
 
-## What's in here
+| Action | Who can act | Outcome |
+| --- | --- | --- |
+| `create_escrow` | Buyer | Locks the payment for a seller and sets a future deadline. |
+| `confirm_receipt` | Buyer | Releases the payment to the seller. |
+| `refund_buyer` | Seller | Returns the payment to the buyer. |
+| `claim_timeout` | Seller | Releases the payment to the seller at or after the deadline. |
 
-```
-move/sources/escrow.move   The contract: create/confirm/refund/claim_timeout
-src/                       React + TypeScript frontend (wallet connect, zkLogin, the 3 flows)
-server/                    Small backend for sponsored (gasless) transactions
-```
+The contract uses the Sui clock for deadlines. Each settlement consumes the escrow object. **Delivery happens off-chain.** The contract cannot verify that an item arrived, and the prototype has no third-party dispute process. Use testnet assets only.
 
-Everything under `src/` type-checks and builds (`tsc -b && vite build`) against
-the exact package versions in `package.json` — that part is verified, not
-just written. What's **not** verified: I have no Sui toolchain in my
-sandbox, so `move/sources/escrow.move` has never actually been compiled,
-and nothing here has touched a live testnet. That's the first thing to do.
+## Where to start
 
-## Setup, in order
+- [Move package](move/campus_escrow/sources/escrow.move) contains the escrow state, transaction functions and tests for confirmation, seller authorization and timeout.
+- [Transaction builders](src/lib/ptb.ts) connect the React interface to those functions.
+- [Network configuration](src/dapp-kit.ts) selects testnet by default. The [client constants](src/lib/constants.ts) use native SUI and the package ID recorded in [Published.toml](move/campus_escrow/Published.toml).
+- [Optional sponsor service](server/src/index.ts) handles requests for sponsored transactions.
 
-### 1. Compile and deploy the contract
+The publication record identifies a testnet package. It does not establish a current end-to-end test result or an audit of the contract.
 
-```bash
-cd move
-sui move new campus_escrow   # then move escrow.move into campus_escrow/sources/,
-                              # replacing the placeholder file it generates
-cd campus_escrow
-sui move test                # fix whatever the compiler flags -- first pass
-                              # on new Move code almost always needs one
-sui move build
-sui client publish --gas-budget 100000000
-```
+## Run the interface locally
 
-Copy the **package ID** from the publish output.
+Install Node.js and npm. From the repository root, run
 
-### 2. Wire the frontend to it
-
-```bash
-cd ../../          # back to the project root
-npm install
-```
-
-Paste the package ID into `src/lib/constants.ts` (`PACKAGE_ID`). Copy
-`.env.example` to `.env` -- you can leave the Enoki/sponsor variables blank
-for now and the app still works with any browser wallet (Sui Wallet, Suiet).
-
-```bash
+```sh
+npm ci
 npm run dev
 ```
 
-### 3. (Optional but worth it) zkLogin + sponsored transactions
+Open the URL printed by Vite. Connect a Sui-compatible wallet on **testnet** to try the payment flow. You can run the interface without Google sign-in or the sponsor service.
 
-Both go through the Enoki portal (portal.enoki.mystenlabs.com):
+For a local walkthrough, use separate test accounts for buyer and seller. Create a trade with a future deadline and confirm receipt from the buyer account. Use a new trade for each alternative outcome.
 
-1. Create an app, add Google as an auth provider (needs a Google OAuth
-   Web Client ID from the Google Cloud Console).
-2. Create a **public** API key, zkLogin-enabled -- goes in the frontend's
-   `.env` as `VITE_ENOKI_PUBLIC_API_KEY` / `VITE_GOOGLE_CLIENT_ID`.
-3. Create a **private** API key, sponsorship-enabled -- goes in
-   `server/.env` as `ENOKI_PRIVATE_API_KEY` (never in frontend code).
+## Build and test
 
-```bash
-cd server
-npm install
-cp .env.example .env   # fill in ENOKI_PRIVATE_API_KEY and PACKAGE_ID
-npm run dev            # listens on :8787
+Run the TypeScript and Vite build from the repository root.
+
+```sh
+npm run build
 ```
 
-Set `VITE_SPONSOR_BACKEND_URL=http://localhost:8787` in the frontend's
-`.env`, restart `npm run dev`, and a "Cover my gas fee" checkbox appears
-on the create-escrow form. With both of these on: a brand-new user can
-sign in with Google and lock a payment having never touched crypto before.
+With the Sui CLI installed, use the existing Move package to build and run its tests.
 
-## Notes for the pitch
+```sh
+cd move/campus_escrow
+sui move build
+sui move test
+```
 
-- **Real workflow**: campus marketplace escrow is a genuine, specific pain
-  point -- that answers "real-world readiness" directly.
-- **Technical implementation**: this isn't a wrapper around an API. There's
-  an actual Move contract holding real value, with real state transitions.
-  Say that explicitly to judges.
-- **Both "helpful Sui features"** from the brief are live, not just
-  mentioned: zkLogin for onboarding, sponsored transactions for gas.
-- **Known scope cut, worth naming on purpose**: no third-party dispute
-  arbitration. Mention it as a deliberate v2 item, not an oversight -- it
-  shows you understand the fuller design space without over-building for
-  a one-week clock.
-- Record a backup demo video before presenting. Testnet hiccups during a
-  live demo cost real points last time.
+## Optional integrations
+
+For Google sign-in, copy [the client template](.env.example) to `.env` and configure `VITE_ENOKI_PUBLIC_API_KEY` and `VITE_GOOGLE_CLIENT_ID`.
+
+For sponsorship, copy [the server template](server/.env.example) to `server/.env`. Configure the testnet package ID, network, port and server-side Enoki key. Keep private keys out of the client configuration and version control.
+
+```sh
+cd server
+npm ci
+npm run dev
+```
+
+Point `VITE_SPONSOR_BACKEND_URL` in the client environment at the local sponsor service, then restart Vite.
